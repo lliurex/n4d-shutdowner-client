@@ -31,12 +31,12 @@ class ShutdownerClient:
 	def startup(self,options):
 		
 		if self._is_adi_client():
-			self._clean_environtment()
+			self._clean_environment()
 			self._startup()
 		
 	#def startup
 
-	def _clean_environtment(self):
+	def _clean_environment(self):
 
 		try:
 			ret = self.core.delete_variable("SHUTDOWNER")
@@ -48,7 +48,7 @@ class ShutdownerClient:
 		self.adi_cron_custom_file.unlink(missing_ok=True)
 
 
-	#def _clean_environtment
+	#def _clean_environment
 	'''
 	def _check_connection(self):
 		
