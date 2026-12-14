@@ -1,3 +1,10 @@
+n4d-shutdowner-client (0.24.23) noble; urgency=medium
+
+  * Improved performance in natfree model
+  * Changed trigger to execute trigger only if n4d var's timestamp change
+
+ -- Juan Ramon Pelegrina <juapesai@hotmail.com>  Mon, 14 Dec 2026 13:54:33 +0100
+
 n4d-shutdowner-client (0.24.22) noble; urgency=medium
 
   * Added timeout when check connection with server
