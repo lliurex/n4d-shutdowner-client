@@ -7,119 +7,140 @@ import n4d.server.core as n4dcore
 import n4d.responses
 import n4d.client
 import re
+from pathlib import Path
 
 class ShutdownerClient:
 
-	NATFREE_STARTUP=True
+	NATFREE_STARTUP = True
 
 	def __init__(self):
 		
-		self.core=n4dcore.Core.get_core()
-		self.cron_file="/etc/cron.d/lliurex-shutdowner"
-		self.desktop_cron_file="/etc/cron.d/lliurex-shutdowner-desktop"
-		self.override_shutdown_folder="/etc/lliurex-shutdowner"
-		self.override_shutdown_token=os.path.join(self.override_shutdown_folder,"client-override_shutdown.token")
-		self.adi_client="/usr/bin/natfree-tie"
-		self.adi_server="/usr/bin/natfree-adi"
-		self.version_reference=["adi","desktop"]
-
+		self.core = n4dcore.Core.get_core()
+		self.cron_file = Path("/etc/cron.d/lliurex-shutdowner")
+		self.adi_cron_file = Path("/etc/cron.d/lliurex-shutdowner-adi")
+		self.adi_cron_custom_file = Path("/etc/cron.d/lliurex-shutdowner-adi-custom")
+		self.desktop_cron_file = Path("/etc/cron.d/lliurex-shutdowner-desktop")
+		self.override_shutdown_folder = Path("/etc/lliurex-shutdowner")
+		self.override_shutdown_token = self.override_shutdown_folder/"client-override_shutdown.token"
+		self._check_thread = None
+		self._startup_lock = threading.Lock()
+		self._last_timestamp = 0.0	
+		
 	#def init
 
 	def startup(self,options):
 		
-		t=threading.Thread(target=self._check_connection)
-		t.daemon=True
-		t.start()
+		if self._is_adi_client():
+			self._clean_environtment()
+			self._startup()
 		
 	#def startup
 
+	def _clean_environtment(self):
+
+		try:
+			ret = self.core.delete_variable("SHUTDOWNER")
+		except Exception as e:
+			pass
+			
+		self.desktop_cron_file.unlink(missing_ok=True)
+		self.adi_cron_file.unlink(missing_ok=True)
+		self.adi_cron_custom_file.unlink(missing_ok=True)
+
+
+	#def _clean_environtment
+	'''
 	def _check_connection(self):
 		
-		if self._is_client_mode():
-			remove_cron=True
-			max_retry=10
-			time_to_check=1
-			time_count=0
-			count_retry=1
-			time.sleep(2)
+		remove_cron = True
+		max_retry = 10
+		time_to_check = 1
+		time_count = 0
+		count_retry = 1
+		time.sleep(2)
 
-			while True:
-				if time_count>=time_to_check:
-					remove_cron=self._check_connection_with_adi()
-					if remove_cron:
-						break
+		while True:
+			if time_count >= time_to_check:
+				remove_cron = self._check_connection_with_adi()
+				if remove_cron:
+					break
+				else:
+					if count_retry < max_retry:
+						count_retry += 1
+						time_count = 0
 					else:
-						if count_retry<max_retry:
-							count_retry+=1
-							time_count=0
-						else:
-							break
-				else:	
-					time_count+=1
-				
-				time.sleep(1)
+						break
+			else:
+				time_count += 1
 
-			if remove_cron:
-				if os.path.exists(self.desktop_cron_file):
-					os.remove(self.desktop_cron_file)
-			
-				self._startup()
+			time.sleep(1)
+
+		if remove_cron:
+			self.desktop_cron_file.unlink(missing_ok=True)
+
+
+		self._startup()
 	
+	'''
 	def _startup(self):
 		
 		self.core.register_variable_trigger("SHUTDOWNER","ShutdownerClient",self.shutdowner_trigger)
 		
-		# Making sure we're able to read SHUTDOWNER var from server
-		tries=10
+		tries = 10
 		for x in range(0,tries):
-		
-			self.shutdowner_var=self.core.get_variable("SHUTDOWNER")["return"]
-			if self.shutdowner_var != None:
+			self.shutdowner_var = self.core.get_variable("SHUTDOWNER").get("return")
+			if self.shutdowner_var is not None:
 				self.shutdowner_trigger(self.shutdowner_var)
 				break
 			else:
 				time.sleep(1)
-				
-		if self.shutdowner_var == None:
-			self.shutdowner_var={}
-			self.shutdowner_var["shutdown_signal"]=0
+
+		if self.shutdowner_var is None:
+			self.shutdowner_var = {}
+			self.shutdowner_var["shutdown_signal"] = 0
+			self.cron_file.unlink(missing_ok=True)
+
 
 	#def startup
 	
 	def shutdowner_trigger(self,value):
 		
-		override_shutdown=False
-		override_shutdown_enabled=self._is_override_shutdown_enabled()
+		override_shutdown = False
+		override_shutdown_enabled = self._is_override_shutdown_enabled()
 
-		if value!=None:
-			if not value["cron_values"]["server_shutdown"]:
-				if override_shutdown_enabled:
-					override_shutdown=True
+		if value is not None:
+			timestamp = value.get("timestamp")
+			if timestamp is None or timestamp != self._last_timestamp:
+				if timestamp is not None:
+					self._last_timestamp = timestamp
 
-			if not override_shutdown:
-				if value["cron_enabled"]:
-					if value["cron_content"]!=None:
-						value["cron_content"]=value["cron_content"].replace("&gt;&gt;",">>")
+				if not value.get("cron_values").get("server_shutdown"):
+					if override_shutdown_enabled:
+						override_shutdown = True
+
+				if not override_shutdown:
+					if value.get("cron_enabled") and value.get("cron_content") is not None:
+						value["cron_content"] = value.get("cron_content").replace("&gt;&gt;",">>")
 						self._create_cron_file(value)
+					else:
+						self._delete_cron_file()
+				
+					if value.get("shutdown_signal") > self.shutdowner_var.get("shutdown_signal"):
+						self.shutdown()
 				else:
 					self._delete_cron_file()
-				
-				if value["shutdown_signal"] > self.shutdowner_var["shutdown_signal"]:
-					self.shutdown()
-			else:
-				self._delete_cron_file()
-		
+
 	#def shutdowner_trigger
 	
 	def shutdown(self):
 		
-		os.system('shutdown -h now')
+		subprocess.run(["shutdown","-h","now"])
 		
 	#def shutdown
 
 	def is_shutdown_override_enabled(self):
 
-		is_enabled=self._is_override_shutdown_enabled()
+		is_enabled = self._is_override_shutdown_enabled()
 		
 		return n4d.responses.build_successful_call_response(is_enabled)
 
@@ -127,12 +148,12 @@ class ShutdownerClient:
 
 	def enable_override_shutdown(self):
 
-		value=self.core.get_variable("SHUTDOWNER")["return"]
-		ret=False
-		if not value["cron_values"]["server_shutdown"]:
+		value = self.core.get_variable("SHUTDOWNER").get("return")
+		ret = False
+		if not value.get("cron_values").get("server_shutdown"):
 			self._create_override_shutdown_token()
 			self._delete_cron_file()
-			ret=True
+			ret = True
 		
 		return n4d.responses.build_successful_call_response(ret)
 
@@ -141,12 +162,12 @@ class ShutdownerClient:
 	def disable_override_shutdown(self):
 
 		self._delete_override_shutdown_token()
-		value=self.core.get_variable("SHUTDOWNER")["return"]
+		value = self.core.get_variable("SHUTDOWNER").get("return")
 
-		if value!=None:
-			if value["cron_enabled"]:
-				if value["cron_content"]!=None:
-					value["cron_content"]=value["cron_content"].replace("&gt;&gt;",">>")
+		if value is not None:
+			if value.get("cron_enabled"):
+				if value.get("cron_content") is not None:
+					value["cron_content"] = value.get("cron_content").replace("&gt;&gt;",">>")
 
 					self._create_cron_file(value)
 
@@ -156,88 +177,66 @@ class ShutdownerClient:
 
 	def _is_override_shutdown_enabled(self):
 
-		if not os.path.exists(self.override_shutdown_folder):
+		if not self.override_shutdown_folder.exists():
 			return False
-		else:
-			if os.path.exists(self.override_shutdown_token):
-				return True
-			else:
-				return False
+		
+		if self.override_shutdown_token.exists():
+			return True
+		
+		return False
 
 	#def _is_override_shutdown_enabled 
 
 	def _create_cron_file(self,value):
 
-		f=open(self.cron_file,"w")
-		f.write(value["cron_content"])
-		f.close()
+		self.cron_file.write_text(value.get("cron_content"),encoding="utf-8")
 
 	#def _create_cron_file
 
 	def _delete_cron_file(self):
 
-		if os.path.exists(self.cron_file):
-			os.remove(self.cron_file)
+		self.cron_file.unlink(missing_ok=True)
 
 	#def _delete_cron_file
 
 	def _create_override_shutdown_token(self):
 
-		if not os.path.exists(self.override_shutdown_folder):
-			os.mkdir(self.override_shutdown_folder)
-
-		if not os.path.exists(self.override_shutdown_token):
-			f=open(self.override_shutdown_token,'w')
-			f.close()
+		self.override_shutdown_folder.mkdir(parents=True, exist_ok=True)
+		self.override_shutdown_token.touch()
 
 	#def _create_override_shutdown_token
 
 	def _delete_override_shutdown_token(self):
 
-		if os.path.exists(self.override_shutdown_token):
-			os.remove(self.override_shutdown_token)
+		self.override_shutdown_token.unlink(missing_ok=True)
 
 	#def _delete_override_shutdown_token
 	
-	def _is_client_mode(self):
+	def _is_adi_client(self):
 
-		is_client=False
-		
-		if not os.path.exists(self.adi_server):
-			if os.path.exists(self.adi_client):
-				is_client=True
-
-		return is_client
-		'''
-		flavours=[]
 		try:
-			cmd='lliurex-version -v'
-			p=subprocess.Popen(cmd,shell=True,stdout=subprocess.PIPE)
-			result=p.communicate()[0]
+			result = subprocess.run(
+				['lliurex-version', '-v'],
+				stdout=subprocess.PIPE,
+				stderr=subprocess.PIPE,
+				text=True,
+				check=True
+			)
 
-			if type(result) is bytes:
-				result=result.decode()
-
-			for x in result.split(","):
-				if x.strip() in self.version_reference:
-					flavours.append(x.strip())
-
-			for item in flavours:
-				if 'adi' in item:
-					is_desktop=False
-					break
-							
-			if is_desktop:
-				if os.path.exists(self.adi_client):
-					is_client=True
+			flavours = [x.strip() for x in result.stdout.split(',') if x.strip()]
+			is_adi = any('adi' in item or 'pro' in item for item in flavours)
 			
-			return is_client
-			
-		except Exception as e:
+			if not is_adi:
+				return any('alu' in item for item in flavours)
+			else:
+				return False
+
+		except (subprocess.CalledProcessError, FileNotFoundError) as e:
+			print(f"[ShutdownerClient]: Error checking LliureX version: {e}")
 			return False
-		'''
-	#def _is_client_mode
-
+	
+	#def _is_adi_client
+	
 	def _check_connection_with_adi(self):
 
 		try:
