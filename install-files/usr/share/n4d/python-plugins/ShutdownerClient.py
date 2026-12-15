@@ -22,8 +22,6 @@ class ShutdownerClient:
 		self.desktop_cron_file = Path("/etc/cron.d/lliurex-shutdowner-desktop")
 		self.override_shutdown_folder = Path("/etc/lliurex-shutdowner")
 		self.override_shutdown_token = self.override_shutdown_folder/"client-override_shutdown.token"
-		self._check_thread = None
-		self._startup_lock = threading.Lock()
 		self._last_timestamp = 0.0	
 		
 	#def init
@@ -47,41 +45,8 @@ class ShutdownerClient:
 		self.adi_cron_file.unlink(missing_ok=True)
 		self.adi_cron_custom_file.unlink(missing_ok=True)
 
-
 	#def _clean_environment
-	'''
-	def _check_connection(self):
-		
-		remove_cron = True
-		max_retry = 10
-		time_to_check = 1
-		time_count = 0
-		count_retry = 1
-		time.sleep(2)
-
-		while True:
-			if time_count >= time_to_check:
-				remove_cron = self._check_connection_with_adi()
-				if remove_cron:
-					break
-				else:
-					if count_retry < max_retry:
-						count_retry += 1
-						time_count = 0
-					else:
-						break
-			else:
-				time_count += 1
-
-			time.sleep(1)
-
-		if remove_cron:
-			self.desktop_cron_file.unlink(missing_ok=True)
-
-
-		self._startup()
 	
-	'''
 	def _startup(self):
 		
 		self.core.register_variable_trigger("SHUTDOWNER","ShutdownerClient",self.shutdowner_trigger)
@@ -99,7 +64,6 @@ class ShutdownerClient:
 			self.shutdowner_var = {}
 			self.shutdowner_var["shutdown_signal"] = 0
 			self.cron_file.unlink(missing_ok=True)
-
 
 	#def startup
 	
@@ -237,16 +201,5 @@ class ShutdownerClient:
 	
 	#def _is_adi_client
 	
-	def _check_connection_with_adi(self):
-
-		try:
-			client=n4d.client.Client('https://server:9779',timeout=10)
-			test=client.ShutdownerManager.is_cron_enabled()
-			return True
-		except Exception as e:
-			return False
-
-	#def _check_connection_with_adi
-
 #class ShutdownerClient
 
