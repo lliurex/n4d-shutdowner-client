@@ -94,11 +94,13 @@ class ShutdownerClient:
 				self.thinclient_cron_file.unlink(missing_ok=True)
 				self.adi_cron_file.unlink(missing_ok=True)
 				self.adi_cron_custom_file.unlink(missing_ok=True)
+				self._startup()
 			else:
 				if self.thinclient_cron_file.exists():
 					self.thinclient_cron_file.rename(self.desktop_cron_file)
-			
-			self._startup()
+					self.cron_file.unlink(missing_ok=True)
+				elif self.cron_file.exists():
+					self.cron_file.rename(self.desktop_cron_file)
 		
 	def _startup(self):
 		
